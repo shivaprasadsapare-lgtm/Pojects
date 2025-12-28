@@ -1,0 +1,677 @@
+using Grpc.Core;
+using SolidWorksWrapper.Grpc;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
+using System.Runtime.InteropServices;
+
+namespace SolidWorksWrapper
+{
+    public class SolidWorksGrpcService : SolidWorksService.SolidWorksServiceBase
+    {
+        private readonly SolidWorksConnect _connector = new SolidWorksConnect();
+
+        private ISldWorks GetSolidWorks()
+        {
+            try
+            {
+                return _connector.Connect();
+            }
+            catch (Exception ex)
+            {
+                throw new Exception(
+                    $"SolidWorks is not running. Please start SolidWorks manually first. Error: {ex.Message}"
+                );
+            }
+        }
+
+        // ========== Document Operations ==========
+
+        public override Task<CreateNewPartResponse> CreateNewPart(
+            CreateNewPartRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+
+                // Get template path
+                string templatePath;
+                if (string.IsNullOrEmpty(request.TemplatePath))
+                {
+                    // Get default part template
+                    templatePath = swApp.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
+                    if (string.IsNullOrEmpty(templatePath))
+                    {
+                        return Task.FromResult(new CreateNewPartResponse
+                        {
+                            Success = false,
+                            Message = "No default part template found. Please specify a template path."
+                        });
+                    }
+                }
+                else
+                {
+                    templatePath = request.TemplatePath;
+                }
+
+                // Create new part document
+                int docType = (int)swDocumentTypes_e.swDocPART;
+                var model = swApp.NewDocument(templatePath, docType, 0, 0) as ModelDoc2;
+
+                if (model == null)
+                {
+                    return Task.FromResult(new CreateNewPartResponse
+                    {
+                        Success = false,
+                        Message = "Failed to create new part document"
+                    });
+                }
+
+                return Task.FromResult(new CreateNewPartResponse
+                {
+                    Success = true,
+                    Message = "Part document created successfully"
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new CreateNewPartResponse
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<SaveDocumentResponse> SaveDocument(
+            SaveDocumentRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null)
+                {
+                    return Task.FromResult(new SaveDocumentResponse
+                    {
+                        Success = false,
+                        Message = "No active document"
+                    });
+                }
+
+                int result = model.SaveAs3(request.Path, 0, 0);
+
+                if (result != 0)
+                {
+                    return Task.FromResult(new SaveDocumentResponse
+                    {
+                        Success = false,
+                        Message = "Save failed"
+                    });
+                }
+
+                return Task.FromResult(new SaveDocumentResponse
+                {
+                    Success = true,
+                    Message = $"Document saved to {request.Path}"
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new SaveDocumentResponse
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<CloseDocumentResponse> CloseDocument(
+            CloseDocumentRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null)
+                {
+                    return Task.FromResult(new CloseDocumentResponse
+                    {
+                        Success = false,
+                        Message = "No active document"
+                    });
+                }
+
+                string docPath = model.GetPathName();
+
+                if (request.Save && !string.IsNullOrEmpty(docPath))
+                {
+                    int errors = 0;
+                    int warnings = 0;
+                    model.Save3((int)swSaveAsOptions_e.swSaveAsOptions_Silent, ref errors, ref warnings);
+                }
+
+                swApp.CloseDoc(docPath);
+
+                return Task.FromResult(new CloseDocumentResponse
+                {
+                    Success = true,
+                    Message = "Document closed successfully"
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new CloseDocumentResponse
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<GetDocumentInfoResponse> GetDocumentInfo(
+            GetDocumentInfoRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null)
+                {
+                    return Task.FromResult(new GetDocumentInfoResponse
+                    {
+                        Title = "",
+                        Path = "",
+                        Type = "None",
+                        Saved = false,
+                        Modified = false
+                    });
+                }
+
+                string title = model.GetTitle();
+                string path = model.GetPathName();
+                int docType = model.GetType();
+                string typeStr = docType switch
+                {
+                    (int)swDocumentTypes_e.swDocPART => "Part",
+                    (int)swDocumentTypes_e.swDocASSEMBLY => "Assembly",
+                    (int)swDocumentTypes_e.swDocDRAWING => "Drawing",
+                    _ => "Unknown"
+                };
+
+                bool saved = !string.IsNullOrEmpty(path);
+                bool modified = model.GetSaveFlag();
+
+                return Task.FromResult(new GetDocumentInfoResponse
+                {
+                    Title = title,
+                    Path = path,
+                    Type = typeStr,
+                    Saved = saved,
+                    Modified = modified
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new GetDocumentInfoResponse
+                {
+                    Title = "",
+                    Path = "",
+                    Type = $"Error: {ex.Message}",
+                    Saved = false,
+                    Modified = false
+                });
+            }
+        }
+
+        public override Task<RebuildModelResponse> RebuildModel(
+            RebuildModelRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null)
+                {
+                    return Task.FromResult(new RebuildModelResponse
+                    {
+                        Success = false,
+                        Errors = { "No active document" }
+                    });
+                }
+
+                bool rebuildResult = model.ForceRebuild3(false);
+
+                var response = new RebuildModelResponse
+                {
+                    Success = rebuildResult
+                };
+
+                if (!rebuildResult)
+                {
+                    response.Errors.Add("Rebuild failed");
+                }
+
+                return Task.FromResult(response);
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new RebuildModelResponse
+                {
+                    Success = false,
+                    Errors = { ex.Message }
+                });
+            }
+        }
+
+        // ========== Sketch Plane Operations ==========
+
+        public override Task<CreateSketchOnPlaneResponse> CreateSketchOnPlane(
+            CreateSketchOnPlaneRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null || model.GetType() != (int)swDocumentTypes_e.swDocPART)
+                {
+                    return Task.FromResult(new CreateSketchOnPlaneResponse
+                    {
+                        Success = false,
+                        Message = "Open a PART document in SolidWorks."
+                    });
+                }
+
+                // Close any active sketch
+                if (model.SketchManager.ActiveSketch != null)
+                {
+                    model.SketchManager.InsertSketch(true);
+                }
+
+                // Select the plane
+                bool selected = model.Extension.SelectByID2(
+                    request.PlaneName,
+                    "PLANE",
+                    0, 0, 0,
+                    false,
+                    0,
+                    null,
+                    0
+                );
+
+                if (!selected)
+                {
+                    return Task.FromResult(new CreateSketchOnPlaneResponse
+                    {
+                        Success = false,
+                        Message = $"Failed to select plane: {request.PlaneName}"
+                    });
+                }
+
+                // Start sketch
+                model.SketchManager.InsertSketch(true);
+
+                return Task.FromResult(new CreateSketchOnPlaneResponse
+                {
+                    Success = true,
+                    Message = $"Sketch created on {request.PlaneName}"
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new CreateSketchOnPlaneResponse
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<CloseSketchResponse> CloseSketch(
+            CloseSketchRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null)
+                {
+                    return Task.FromResult(new CloseSketchResponse
+                    {
+                        Success = false,
+                        Message = "No active document"
+                    });
+                }
+
+                // Exit sketch
+                model.SketchManager.InsertSketch(true);
+
+                return Task.FromResult(new CloseSketchResponse
+                {
+                    Success = true,
+                    Message = "Sketch closed successfully"
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new CloseSketchResponse
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        // ========== Sketch Entity Creation ==========
+
+        public override Task<OperationResult> CreateLine(
+            CreateLineRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null || model.SketchManager.ActiveSketch == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "No active sketch. Call CreateSketchOnPlane first."
+                    });
+                }
+
+                // Create line
+                var line = model.SketchManager.CreateLine(
+                    request.X1, request.Y1, 0,
+                    request.X2, request.Y2, 0);
+
+                if (line == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "Failed to create line"
+                    });
+                }
+
+                // TODO: Set construction geometry if requested
+                // TODO: Track entity with name
+
+                return Task.FromResult(new OperationResult
+                {
+                    Success = true,
+                    Message = "Line created successfully",
+                    EntityName = request.Name
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new OperationResult
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<OperationResult> CreateCircle(
+            CreateCircleRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null || model.SketchManager.ActiveSketch == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "No active sketch. Call CreateSketchOnPlane first."
+                    });
+                }
+
+                // Create circle
+                var circle = model.SketchManager.CreateCircleByRadius(
+                    request.CenterX,
+                    request.CenterY,
+                    0,
+                    request.Radius);
+
+                if (circle == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "Failed to create circle"
+                    });
+                }
+
+                // TODO: Track entity with name
+
+                return Task.FromResult(new OperationResult
+                {
+                    Success = true,
+                    Message = "Circle created successfully",
+                    EntityName = request.Name
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new OperationResult
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<OperationResult> CreateRectangle(
+            CreateRectangleRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null || model.SketchManager.ActiveSketch == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "No active sketch. Call CreateSketchOnPlane first."
+                    });
+                }
+
+                // Create rectangle (center-based)
+                double halfWidth = request.Width / 2.0;
+                double halfHeight = request.Height / 2.0;
+
+                var rect = model.SketchManager.CreateCenterRectangle(
+                    request.CenterX, request.CenterY, 0,
+                    request.CenterX + halfWidth, request.CenterY + halfHeight, 0);
+
+                if (rect == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "Failed to create rectangle"
+                    });
+                }
+
+                // TODO: Track entity with name
+
+                return Task.FromResult(new OperationResult
+                {
+                    Success = true,
+                    Message = "Rectangle created successfully",
+                    EntityName = request.Name
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new OperationResult
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<OperationResult> CreatePolygon(
+            CreatePolygonRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null || model.SketchManager.ActiveSketch == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "No active sketch. Call CreateSketchOnPlane first."
+                    });
+                }
+
+                // Create polygon
+                // CreatePolygon(CenterX, CenterY, CenterZ, EndX, EndY, EndZ, Sides, Inscribed)
+                var polygon = model.SketchManager.CreatePolygon(
+                    request.CenterX, request.CenterY, 0,
+                    request.CenterX + request.Radius, request.CenterY, 0,
+                    request.Sides,
+                    request.Inscribed);
+
+                if (polygon == null)
+                {
+                    return Task.FromResult(new OperationResult
+                    {
+                        Success = false,
+                        Message = "Failed to create polygon"
+                    });
+                }
+
+                // TODO: Track entity with name
+
+                return Task.FromResult(new OperationResult
+                {
+                    Success = true,
+                    Message = $"{request.Sides}-sided polygon created successfully",
+                    EntityName = request.Name
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(new OperationResult
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        public override Task<OperationResult> CreateArc(
+            CreateArcRequest request,
+            ServerCallContext context)
+        {
+            // TODO: Implement CreateArc
+            return Task.FromResult(new OperationResult
+            {
+                Success = false,
+                Message = "CreateArc not implemented yet"
+            });
+        }
+
+        public override Task<OperationResult> CreateSpline(
+            CreateSplineRequest request,
+            ServerCallContext context)
+        {
+            // TODO: Implement CreateSpline
+            return Task.FromResult(new OperationResult
+            {
+                Success = false,
+                Message = "CreateSpline not implemented yet"
+            });
+        }
+
+        // ========== Selection Operations ==========
+
+        public override Task<SelectEntitiesResponse> SelectEntities(
+            SelectEntitiesRequest request,
+            ServerCallContext context)
+        {
+            // TODO: Implement generic SelectEntities
+            return Task.FromResult(new SelectEntitiesResponse
+            {
+                Success = false,
+                Message = "SelectEntities not implemented yet"
+            });
+        }
+
+        public override Task<ClearSelectionResponse> ClearSelection(
+            ClearSelectionRequest request,
+            ServerCallContext context)
+        {
+            try
+            {
+                var swApp = GetSolidWorks();
+                var model = swApp.ActiveDoc as ModelDoc2;
+
+                if (model == null)
+                {
+                    return Task.FromResult(new ClearSelectionResponse
+                    {
+                        Success = false
+                    });
+                }
+
+                model.ClearSelection2(true);
+
+                return Task.FromResult(new ClearSelectionResponse
+                {
+                    Success = true
+                });
+            }
+            catch
+            {
+                return Task.FromResult(new ClearSelectionResponse
+                {
+                    Success = false
+                });
+            }
+        }
+
+        // ========== Sketch Modifications ==========
+
+        public override Task<OperationResult> SketchFillet(
+            SketchFilletRequest request,
+            ServerCallContext context)
+        {
+            // TODO: Implement SketchFillet
+            return Task.FromResult(new OperationResult
+            {
+                Success = false,
+                Message = "SketchFillet not implemented yet"
+            });
+        }
+    }
+}

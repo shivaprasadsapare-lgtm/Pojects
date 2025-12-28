@@ -1,0 +1,30 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.5.2.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SolidWorksGrpcHost", "SolidWorksGrpcHost\SolidWorksGrpcHost.csproj", "{80CA44BE-EF94-4B5E-86B3-B65507AE3A9E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SolidWorksWrapper", "SolidWorksWrapper\SolidWorksWrapper.csproj", "{2E6090B6-6A7D-E310-4D79-52FDE9130153}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{80CA44BE-EF94-4B5E-86B3-B65507AE3A9E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{80CA44BE-EF94-4B5E-86B3-B65507AE3A9E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{80CA44BE-EF94-4B5E-86B3-B65507AE3A9E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{80CA44BE-EF94-4B5E-86B3-B65507AE3A9E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2E6090B6-6A7D-E310-4D79-52FDE9130153}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2E6090B6-6A7D-E310-4D79-52FDE9130153}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2E6090B6-6A7D-E310-4D79-52FDE9130153}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2E6090B6-6A7D-E310-4D79-52FDE9130153}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {3C7E6BC5-8009-4D8B-B0C3-61D2C158770F}
+	EndGlobalSection
+EndGlobal

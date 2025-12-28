@@ -1,0 +1,19 @@
+# SolidWorks Python Connection Requirements
+# Python 3.10+ required
+
+# COM automation library for early binding with SolidWorks
+comtypes>=1.4.0
+
+# AI Agent System Requirements
+python-dotenv>=1.2.1
+agno>=0.0.1
+
+# LLM Provider Libraries
+google-generativeai>=0.3.0  # For Gemini
+openai>=1.0.0  # For OpenAI and OpenRouter (uses OpenAI-compatible API)
+
+# gRPC and Protocol Buffers (compatible versions)
+protobuf==4.25.8
+grpcio>=1.62.0
+grpcio-status==1.62.0
+googleapis-common-protos>=1.5.5
