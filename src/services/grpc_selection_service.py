@@ -16,12 +16,12 @@ from agno.agent import Agent
 class GrpcSelectionService:
     """Service for selection manager operations ONLY via gRPC"""
 
-    def __init__(self, grpc_channel: str = 'localhost:50052'):
+    def __init__(self, grpc_channel: str = 'localhost:50051'):
         """
         Initialize gRPC Selection Service
 
         Args:
-            grpc_channel: gRPC server address (default: localhost:50052)
+            grpc_channel: gRPC server address (default: localhost:50051)
         """
         self.channel = grpc.insecure_channel(grpc_channel)
         self.stub = solidworks_pb2_grpc.SolidWorksServiceStub(self.channel)
@@ -581,7 +581,7 @@ class GrpcSelectionServiceContext(GrpcSelectionService):
 
 # ========== Convenience Function ==========
 
-def get_grpc_selection_service(grpc_channel: str = 'localhost:50052') -> GrpcSelectionService:
+def get_grpc_selection_service(grpc_channel: str = 'localhost:50051') -> GrpcSelectionService:
     """
     Get a GrpcSelectionService instance
 

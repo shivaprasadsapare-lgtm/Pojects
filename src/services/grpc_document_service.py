@@ -16,12 +16,12 @@ from agno.agent import Agent
 class GrpcDocumentService:
     """Service for document operations via gRPC"""
 
-    def __init__(self, grpc_channel: str = 'localhost:50052'):
+    def __init__(self, grpc_channel: str = 'localhost:50051'):
         """
         Initialize gRPC Document Service
 
         Args:
-            grpc_channel: gRPC server address (default: localhost:50052)
+            grpc_channel: gRPC server address (default: localhost:50051)
         """
         self.channel = grpc.insecure_channel(grpc_channel)
         self.stub = solidworks_pb2_grpc.SolidWorksServiceStub(self.channel)
@@ -221,7 +221,7 @@ class GrpcDocumentServiceContext(GrpcDocumentService):
 
 # ========== Convenience Function ==========
 
-def get_grpc_document_service(grpc_channel: str = 'localhost:50052') -> GrpcDocumentService:
+def get_grpc_document_service(grpc_channel: str = 'localhost:50051') -> GrpcDocumentService:
     """
     Get a GrpcDocumentService instance
 

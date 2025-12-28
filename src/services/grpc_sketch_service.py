@@ -17,12 +17,12 @@ from agno.agent import Agent
 class GrpcSketchService:
     """Service for sketch manager operations ONLY via gRPC"""
 
-    def __init__(self, grpc_channel: str = 'localhost:50052'):
+    def __init__(self, grpc_channel: str = 'localhost:50051'):
         """
         Initialize gRPC Sketch Service
 
         Args:
-            grpc_channel: gRPC server address (default: localhost:50052)
+            grpc_channel: gRPC server address (default: localhost:50051)
         """
         self.channel = grpc.insecure_channel(grpc_channel)
         self.stub = solidworks_pb2_grpc.SolidWorksServiceStub(self.channel)
@@ -624,7 +624,7 @@ class GrpcSketchServiceContext(GrpcSketchService):
 
 # ========== Convenience Function ==========
 
-def get_grpc_sketch_service(grpc_channel: str = 'localhost:50052') -> GrpcSketchService:
+def get_grpc_sketch_service(grpc_channel: str = 'localhost:50051') -> GrpcSketchService:
     """
     Get a GrpcSketchService instance
 

@@ -446,9 +446,6 @@ class FeatureService:
         Returns:
             True if fillet created successfully
 
-        SolidWorks API Reference:
-            https://help.solidworks.com/2025/english/api/sldworksapi
-            https://thecadcoder.com/solidworks-macros/create-fillet/
         """
         try:
             # Validation
@@ -593,9 +590,6 @@ class FeatureService:
         Returns:
             True if linear pattern created successfully
 
-        SolidWorks API Reference:
-            https://help.solidworks.com/2025/english/api/sldworksapi
-            https://thecadcoder.com/solidworks-macros/create-linear-patterns/
         """
         try:
             # Validation
@@ -683,10 +677,6 @@ class FeatureService:
 
         Returns:
             True if circular pattern created successfully
-
-        SolidWorks API Reference:
-            https://help.solidworks.com/2025/english/api/sldworksapi
-            https://thecadcoder.com/solidworks-vba-macros/create-circular-patterns/
         """
         try:
             # Validation
@@ -766,9 +756,6 @@ class FeatureService:
 
         Returns:
             True if sweep created successfully
-
-        SolidWorks API Reference:
-            https://help.solidworks.com/2025/english/api/sldworksapi
             https://thecadcoder.com/solidworks-macros/create-sweep-feature/
         """
         try:
@@ -848,17 +835,31 @@ class FeatureService:
             if not success1 or not success2:
                 raise Exception(f"Reselection failed: profile={success1}, path={success2}")
 
-            # 5. CREATE SWEEP USING DIRECT METHOD
-            # Using InsertProtrusionSwept (simpler direct method)
-            # Parameter: ThroughEndFaces boolean
-            print(f"[DEBUG] Calling InsertProtrusionSwept...")
+            # 5. CREATE SWEEP USING InsertProtrusionSwept3 (proven working - 17 params)
+            print(f"[DEBUG] Calling InsertProtrusionSwept3...")
 
-            feature = model.FeatureManager.InsertProtrusionSwept(
-                False  # ThroughEndFaces: False = perpendicular to sweep curve
+            feature = model.FeatureManager.InsertProtrusionSwept3(
+                False,  # 1. Propagate
+                False,  # 2. IsThinBody (false = solid)
+                0,      # 3. ThinType (0 = none)
+                False,  # 4. Dir1Thin
+                False,  # 5. Dir2Thin
+                0,      # 6. StartEndSurfType
+                0,      # 7. EndSurfType
+                False,  # 8. KeepTangency
+                0.0,    # 9. StartTangentWeight
+                0.0,    # 10. EndTangentWeight
+                0,      # 11. ProfileOrient (0 = follow path)
+                0,      # 12. CurvatureType
+                False,  # 13. AdvancedSmooth
+                False,  # 14. AlignWithEndFaces
+                True,   # 15. MergeSmoothFaces
+                0.0,    # 16. TwistAngle
+                merge   # 17. Merge
             )
 
             if feature is None:
-                raise Exception("InsertProtrusionSwept returned None - check profile/path selections and Mark values")
+                raise Exception("InsertProtrusionSwept3 returned None - check profile/path selections and Mark values")
 
             print(f"[OK] Created boss sweep: merge={merge}")
             return True
@@ -978,16 +979,30 @@ class FeatureService:
             if not success1 or not success2:
                 raise Exception(f"Reselection failed: profile={success1}, path={success2}")
 
-            # 4. CREATE SWEEP CUT USING DIRECT METHOD
-            # Using InsertCutSwept (direct method)
-            print(f"[DEBUG] Calling InsertCutSwept...")
+            # 4. CREATE SWEEP CUT USING InsertCutSwept3 (16 params)
+            print(f"[DEBUG] Calling InsertCutSwept3...")
 
-            feature = model.FeatureManager.InsertCutSwept(
-                False  # ThroughEndFaces: False = perpendicular to sweep curve
+            feature = model.FeatureManager.InsertCutSwept3(
+                False,  # 1. Propagate
+                False,  # 2. IsThinBody (false = solid)
+                0,      # 3. ThinType (0 = none)
+                False,  # 4. Dir1Thin
+                False,  # 5. Dir2Thin
+                0,      # 6. StartEndSurfType
+                0,      # 7. EndSurfType
+                False,  # 8. KeepTangency
+                0.0,    # 9. StartTangentWeight
+                0.0,    # 10. EndTangentWeight
+                0,      # 11. ProfileOrient (0 = follow path)
+                0,      # 12. CurvatureType
+                False,  # 13. AdvancedSmooth
+                False,  # 14. AlignWithEndFaces
+                0.0,    # 15. TwistAngle
+                True    # 16. MergeSmoothFaces
             )
 
             if feature is None:
-                raise Exception("InsertCutSwept returned None - check profile/path selections and Mark values")
+                raise Exception("InsertCutSwept3 returned None - check profile/path selections and Mark values")
 
             print(f"[OK] Created sweep cut: merge={merge}")
             return True

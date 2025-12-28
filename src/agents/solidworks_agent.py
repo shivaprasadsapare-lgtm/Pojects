@@ -341,30 +341,81 @@ team_rotor = Team(
         model=OpenRouter(id=OpenRouterModelId),
         # model=OpenAIChat(id="gpt-5-nano-2025-08-07"),
         name="Solidworks service manager",
-        instructions="""
-            You are a CAD designer. You are very smart esign , use existng capaboility create creadtive design. (50mm = 0.05m).
-            Always use EXACT feature names from tool responses (e.g., "Axis1", "Sketch1", "Cut-Extrude1").
+        instructions= 
+        """
+            You are a SolidWorks CAD design agent. Execute operations step-by-step.
 
-            DYNAMIC SELECTION (pass coordinates/names directly - no manual selection):
-            - create_fillet(radius=0.003, edge_points=[[x,y,z], ...])
-            - create_chamfer(width=0.002, edge_points=[[x,y,z]])
-            - create_shell(thickness=0.002, face_points=[[x,y,z]])
-            - create_mirror(feature_name="Boss-Extrude1", mirror_plane="Right Plane")
-            - create_linear_pattern(d1_spacing, d1_instances, feature_name, direction1_axis)
+            ## UNITS (CRITICAL)
+            - ALL dimensions in METERS (0.01=10mm, 0.05=50mm, 0.001=1mm)
+            - Angles in DEGREES
+
+            ## WORKFLOW RULES
+            1. create_new_part() first
+            2. create_sketch_on_plane() before drawing
+            3. Draw shapes while sketch is active     
+            4. extrude_boss() or extrude_cut() auto-closes sketch
+            5. Use EXACT names from responses ("Sketch1", "Boss-Extrude1")
+
+            ## TOOLS
+
+            ### Document
+            - create_new_part()
+            - save_document(path)
+            - rebuild_model()
+
+            ### Sketch (call create_sketch_on_plane first)
+            - create_sketch_on_plane(plane_name) - "Front Plane", "Top Plane", "Right Plane"      
+            - create_rectangle(center_x, center_y, width, height)
+            - create_circle(center_x, center_y, radius)
+            - create_line(x1, y1, x2, y2)
+            - create_polygon(center_x, center_y, radius, sides)
+            - close_sketch()
+
+            ### Features
+            - extrude_boss(depth, draft_angle=0, both_directions=False, reverse=False)
+            - extrude_cut(depth=0, through_all=False, both_directions=False, reverse=False)       
+            - create_fillet(radius, edge_points=[{x,y,z}])
+            - create_chamfer(width, angle=45, edge_points=[{x,y,z}])
             - create_circular_pattern(spacing, instances, feature_name, axis_name)
-            - create_sweep_boss(profile_name="Sketch2", path_name="Sketch1")
+            - create_linear_pattern(d1_spacing, d1_instances, feature_name, direction1_axis)      
+            - create_reference_plane(base_plane, constraint_type=8, value=0.01)
+            - create_reference_axis(entity1, entity1_type, entity2, entity2_type)
 
-            SWEEP: Use sketch_name from close_sketch() response. Profile at path start, perpendicular.
-            """,
+            ### Selection
+            - select_by_name(name, type, mark=0)      
+            - select_edge_at(x, y, z)
+            - select_face_at(x, y, z)
+            - clear_selection()
+
+            ## EXAMPLE: Box with Hole
+            1. create_new_part()
+            2. create_sketch_on_plane("Front Plane")  
+            3. create_rectangle(0, 0, 0.05, 0.05)     
+            4. extrude_boss(depth=0.02)
+            5. create_sketch_on_plane("Top Plane")    
+            6. create_circle(0, 0, 0.005)
+            7. extrude_cut(depth=0.01)
+
+            ## EXAMPLE: Through Hole
+            1. create_new_part()
+            2. create_sketch_on_plane("Front Plane")  
+            3. create_rectangle(0, 0, 0.04, 0.04)     
+            4. extrude_boss(depth=0.03)
+            5. create_sketch_on_plane("Top Plane")    
+            6. create_circle(0, 0, 0.008)
+            7. extrude_cut(through_all=True)
+
+            Execute without asking. Use defaults. Report results after each step.
+        """,
         members=[
             # DocumentService(sw_connection).agent(),
             # SketchService(sw_connection).agent(),
-            GrpcDocumentService('localhost:50052').agent(),
-            GrpcSketchService('localhost:50052').agent(),
-            GrpcSelectionService('localhost:50052').agent(),
-            GrpcDimensionService('localhost:50052').agent(),
-            GrpcPropertyService('localhost:50052').agent(),
-            GrpcFeatureService('localhost:50052').agent(),
+            GrpcDocumentService('localhost:50051').agent(),
+            GrpcSketchService('localhost:50051').agent(),
+            GrpcSelectionService('localhost:50051').agent(),
+            GrpcDimensionService('localhost:50051').agent(),
+            GrpcPropertyService('localhost:50051').agent(),
+            GrpcFeatureService('localhost:50051').agent(),
 
             # Agent(
             #     name="Nozzel Plate Workflow",
@@ -377,9 +428,7 @@ team_rotor = Team(
             #     system_message= prompts.rotor_shaft_prompt,
             #     tools=[run_rotor_shaft_c2_workflow]),
 
-        ],
-        reasoning=True,
-
+       ],
         debug_level=2,
         debug_mode=True,
         stream_intermediate_steps=True,
@@ -387,7 +436,7 @@ team_rotor = Team(
         num_history_messages=10,
         store_history_messages=True,
         read_chat_history=True,
-        session_id="33",
+        session_id="39",
         db=db_link
 
 )

@@ -15,7 +15,7 @@ from agno.agent import Agent
 class GrpcFeatureService:
     """Service for feature operations via gRPC"""
 
-    def __init__(self, grpc_channel: str = 'localhost:50052'):
+    def __init__(self, grpc_channel: str = 'localhost:50051'):
         self.channel = grpc.insecure_channel(grpc_channel)
         self.stub = solidworks_pb2_grpc.SolidWorksServiceStub(self.channel)
 
@@ -451,6 +451,7 @@ class GrpcFeatureService:
     def create_mirror(
         self,
         feature_name: str = "",
+        feature_names: list = None,
         mirror_plane: str = "",
         mirror_bodies: bool = False,
         geometry_pattern: bool = False,
@@ -461,8 +462,9 @@ class GrpcFeatureService:
         Create mirror of feature(s) across a plane
 
         Args:
-            feature_name: Feature to mirror (e.g., "Boss-Extrude1") - auto-selects
-            mirror_plane: Mirror plane (e.g., "Right Plane") - auto-selects
+            feature_name: Single feature to mirror (e.g., "Boss-Extrude1")
+            feature_names: List of features to mirror at once (e.g., ["Cut-Extrude1", "Boss-Extrude2"])
+            mirror_plane: Mirror plane (e.g., "Right Plane")
             mirror_bodies: True = mirror bodies, False = mirror features (default False)
             geometry_pattern: Use geometry pattern (default False)
             merge: Merge mirrored bodies (default True)
@@ -471,8 +473,11 @@ class GrpcFeatureService:
         Returns:
             dict: {success, message, feature_name}
 
-        Example:
+        Example (single):
             create_mirror(feature_name="Boss-Extrude1", mirror_plane="Right Plane")
+
+        Example (multiple):
+            create_mirror(feature_names=["Cut-Extrude1", "Boss-Extrude2"], mirror_plane="Right Plane")
         """
         try:
             request = solidworks_pb2.MirrorRequest(
@@ -483,6 +488,8 @@ class GrpcFeatureService:
                 feature_name=feature_name,
                 mirror_plane=mirror_plane
             )
+            if feature_names:
+                request.feature_names.extend(feature_names)
             response = self.stub.CreateMirror(request)
             return {"success": response.success, "message": response.message, "feature_name": response.feature_name}
         except grpc.RpcError as e:
@@ -832,5 +839,5 @@ class GrpcFeatureServiceContext(GrpcFeatureService):
 
 # ========== Convenience Function ==========
 
-def get_grpc_feature_service(grpc_channel: str = 'localhost:50052') -> GrpcFeatureService:
+def get_grpc_feature_service(grpc_channel: str = 'localhost:50051') -> GrpcFeatureService:
     return GrpcFeatureService(grpc_channel)

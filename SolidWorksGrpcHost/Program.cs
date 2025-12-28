@@ -1,5 +1,8 @@
-using Microsoft.AspNetCore.Server.Kestrel.Core;
+﻿using SolidWorksWrapper;
 using SolidWorksWrapper.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,9 +10,9 @@ builder.Services.AddGrpc();
 
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.ListenLocalhost(50052, listenOptions =>
+    options.ListenLocalhost(50051, listenOptions =>
     {
-        listenOptions.Protocols = HttpProtocols.Http2;
+        listenOptions.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http2;
     });
 });
 
@@ -17,6 +20,6 @@ var app = builder.Build();
 
 app.MapGrpcService<SolidWorksGrpcService>();
 
-Console.WriteLine("gRPC Server started on localhost:50052 (HTTP/2)");
+Console.WriteLine("gRPC Server started on localhost:50051");
 
 await app.RunAsync();

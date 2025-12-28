@@ -83,96 +83,127 @@ namespace SolidWorksWrapper.Services
             catch (Exception ex) { return Fail(ex.Message); }
         }
 
-        public Task<FeatureResult> ExtrudeCut(ExtrudeCutRequest request)
+      public Task<FeatureResult> ExtrudeCut(ExtrudeCutRequest request)
+{
+    try
+    {
+        var model = _swApp.ActiveDoc as ModelDoc2;
+        if (model == null)
+            return Fail("No active document");
+
+        bool throughAll = request.ThroughAll;
+        double depth = request.Depth;
+
+        if (!throughAll && depth <= 0)
+            return Fail($"Depth must be > 0, got {depth}");
+
+        double draftAngle = request.DraftAngle;
+        if (draftAngle < -89 || draftAngle > 89)
+            return Fail($"Draft angle must be -89 to 89, got {draftAngle}");
+
+        string sketchName = "";
+
+        // Close active sketch
+        var activeSketch = model.SketchManager.ActiveSketch;
+        if (activeSketch != null)
         {
-            try
-            {
-                var model = _swApp.ActiveDoc as ModelDoc2;
-                if (model == null) return Fail("No active document");
-
-                bool throughAll = request.ThroughAll;
-                double depth = request.Depth;
-
-                // Only validate depth if not using through_all
-                if (!throughAll && depth <= 0) return Fail($"Depth must be > 0, got {depth}");
-
-                double draftAngle = request.DraftAngle;
-                if (draftAngle < -89 || draftAngle > 89) return Fail($"Draft angle must be -89 to 89, got {draftAngle}");
-
-                string sketchNameToUse = "";
-
-                // Close sketch if active AND select it for cut
-                var activeSketch = model.SketchManager.ActiveSketch;
-                if (activeSketch != null)
-                {
-                    var sketchFeature = activeSketch as Feature;
-                    sketchNameToUse = sketchFeature?.Name ?? "";
-
-                    // Close the sketch
-                    model.SketchManager.InsertSketch(true);
-
-                    // CRITICAL: Rebuild model to register sketch in Feature Tree
-                    model.EditRebuild3();
-                }
-
-                // Try to use SketchName from request if provided (check via reflection for backwards compat)
-                try
-                {
-                    var sketchNameProp = request.GetType().GetProperty("SketchName");
-                    if (sketchNameProp != null)
-                    {
-                        var val = sketchNameProp.GetValue(request) as string;
-                        if (!string.IsNullOrEmpty(val)) sketchNameToUse = val;
-                    }
-                }
-                catch { }
-
-                // Select the sketch for cut
-                if (!string.IsNullOrEmpty(sketchNameToUse))
-                {
-                    model.ClearSelection2(true);
-                    bool selected = model.Extension.SelectByID2(sketchNameToUse, "SKETCH", 0, 0, 0, false, 0, null, 0);
-                    if (!selected)
-                        return Fail($"Failed to select sketch '{sketchNameToUse}' - verify name matches Feature Tree exactly");
-                }
-
-                double draftRad = Math.Abs(draftAngle) * Math.PI / 180.0;
-                bool hasDraft = draftAngle != 0;
-                bool bothDir = request.BothDirections;
-
-                // End condition types: 0=Blind, 1=ThroughAll, 2=ThroughAllBoth
-                int endCondition1 = throughAll ? 1 : 0;
-                int endCondition2 = (throughAll && bothDir) ? 1 : 0;
-
-                var feature = model.FeatureManager.FeatureCut4(
-                    !bothDir,           // Sd (single direction)
-                    false,              // Flip
-                    request.Reverse,    // Dir
-                    endCondition1,      // T1: 0=Blind, 1=ThroughAll
-                    endCondition2,      // T2: end condition for direction 2
-                    throughAll ? 0 : depth,              // D1 (ignored if ThroughAll)
-                    bothDir ? (throughAll ? 0 : depth) : 0, // D2
-                    hasDraft,           // Dchk1
-                    hasDraft && bothDir,// Dchk2
-                    false, false,       // Ddir1, Ddir2
-                    draftRad, draftRad, // Dang1, Dang2
-                    false, false,       // OffsetReverse1, OffsetReverse2
-                    false, false,       // TranslateSurface1, TranslateSurface2
-                    false,              // NormalCut
-                    false, true,        // UseFeatScope, UseAutoSelect
-                    false, false, false,// Assembly options
-                    0, 0.0, false,      // T0, StartOffset, FlipStartOffset
-                    false               // OptimizeGeometry
-                );
-
-                if (feature == null) return Fail("FeatureCut4 failed - check sketch and existing body");
-
-                string name = (feature as Feature)?.Name ?? "Cut-Extrude";
-                string msg = throughAll ? "Cut extrusion created: Through All" : $"Cut extrusion created: depth={depth}m";
-                return Success(msg, name);
-            }
-            catch (Exception ex) { return Fail(ex.Message); }
+            sketchName = (activeSketch as Feature)?.Name ?? "";
+            model.SketchManager.InsertSketch(true);
+            model.EditRebuild3();
         }
+
+        // Validate sketch exists
+        if (string.IsNullOrEmpty(sketchName))
+            return Fail("No active sketch. Create and activate a sketch before calling extrude_cut.");
+
+        // Select sketch for cut operation
+        model.ClearSelection2(true);
+        bool selected = model.Extension.SelectByID2(
+            sketchName,
+            "SKETCH",
+            0, 0, 0,
+            false,
+            0,
+            null,
+            0
+        );
+
+        if (!selected)
+            return Fail($"Failed to select sketch '{sketchName}'");
+
+        bool bothDir = request.BothDirections;
+        bool singleDir = !bothDir;
+        bool reverseDir = request.Reverse;
+
+        double draftRad = draftAngle * Math.PI / 180.0;
+        bool hasDraft = draftAngle != 0;
+
+        // End conditions: 0=Blind, 1=ThroughAll, 2=ThroughAllBoth
+        int endCondition1;
+        int endCondition2;
+
+        if (throughAll && bothDir)
+        {
+            // Through all in both directions
+            endCondition1 = (int)swEndConditions_e.swEndCondThroughAllBoth;
+            endCondition2 = 0;
+            singleDir = true;  // API requires Sd=true for ThroughAllBoth
+        }
+        else if (throughAll)
+        {
+            // Through all in one direction
+            endCondition1 = (int)swEndConditions_e.swEndCondThroughAll;
+            endCondition2 = 0;
+        }
+        else if (bothDir)
+        {
+            // Blind in both directions
+            endCondition1 = (int)swEndConditions_e.swEndCondBlind;
+            endCondition2 = (int)swEndConditions_e.swEndCondBlind;
+        }
+        else
+        {
+            // Blind in one direction
+            endCondition1 = (int)swEndConditions_e.swEndCondBlind;
+            endCondition2 = 0;
+        }
+
+        // Calculate depths: D1 for direction 1, D2 for direction 2
+        double d1 = throughAll ? 0 : depth;
+        double d2 = (bothDir && !throughAll) ? depth : 0;
+
+        var feature = model.FeatureManager.FeatureCut4(
+            singleDir,              // Sd: single direction flag
+            false,                  // Flip: flip side to cut
+            reverseDir,             // Dir: reverse direction
+            endCondition1,          // T1: end condition direction 1
+            endCondition2,          // T2: end condition direction 2
+            d1,                     // D1: depth direction 1 (meters)
+            d2,                     // D2: depth direction 2 (meters)
+            hasDraft,               // Dchk1: draft enabled direction 1
+            hasDraft && bothDir && !throughAll,  // Dchk2: draft enabled direction 2
+            false, false,           // Ddir1, Ddir2: draft outward flags
+            draftRad, draftRad,     // Dang1, Dang2: draft angles (radians)
+            false, false,           // OffsetReverse1, OffsetReverse2
+            false, false,           // TranslateSurface1, TranslateSurface2
+            false,                  // NormalCut
+            false, true,            // UseFeatScope, UseAutoSelect
+            false, false, false,    // Assembly scope options
+            0, 0.0, false,          // T0, StartOffset, FlipStartOffset
+            false                   // OptimizeGeometry
+        );
+
+        if (feature == null)
+            return Fail("FeatureCut4 failed - ensure sketch has closed profile on existing body");
+
+        string name = (feature as Feature)?.Name ?? "Cut-Extrude";
+        return Success("Cut extrusion created successfully", name);
+    }
+    catch (Exception ex)
+    {
+        return Fail($"ExtrudeCut failed: {ex.Message}");
+    }
+}
 
         // ========== Revolve Operations ==========
 
@@ -185,6 +216,24 @@ namespace SolidWorksWrapper.Services
 
                 double angle = request.Angle > 0 ? request.Angle : 360.0; // Default 360
                 if (angle <= 0 || angle > 360) return Fail($"Angle must be 0-360, got {angle}");
+
+                string sketchName = "";
+
+                // Close active sketch if any and rebuild
+                var activeSketch = model.SketchManager.ActiveSketch;
+                if (activeSketch != null)
+                {
+                    sketchName = (activeSketch as Feature)?.Name ?? "";
+                    model.SketchManager.InsertSketch(true);
+                    model.EditRebuild3();
+                }
+
+                // Select the sketch (required for revolve to find profile and centerline)
+                if (!string.IsNullOrEmpty(sketchName))
+                {
+                    model.ClearSelection2(true);
+                    model.Extension.SelectByID2(sketchName, "SKETCH", 0, 0, 0, false, 0, null, 0);
+                }
 
                 double angleRad = angle * Math.PI / 180.0;
                 bool bothDir = request.BothDirections;
@@ -207,7 +256,8 @@ namespace SolidWorksWrapper.Services
                     false, true         // UseFeatScope, UseAutoSelect
                 );
 
-                if (feature == null) return Fail("FeatureRevolve2 failed - ensure axis is selected with Mark=4");
+                if (feature == null)
+                    return Fail("FeatureRevolve2 failed - ensure sketch has closed profile AND centerline (construction line) for axis");
 
                 string name = (feature as Feature)?.Name ?? "Revolve";
                 return Success($"Boss revolve created: angle={angle}°", name);
@@ -225,6 +275,24 @@ namespace SolidWorksWrapper.Services
                 double angle = request.Angle > 0 ? request.Angle : 360.0;
                 if (angle <= 0 || angle > 360) return Fail($"Angle must be 0-360, got {angle}");
 
+                string sketchName = "";
+
+                // Close active sketch if any and rebuild
+                var activeSketch = model.SketchManager.ActiveSketch;
+                if (activeSketch != null)
+                {
+                    sketchName = (activeSketch as Feature)?.Name ?? "";
+                    model.SketchManager.InsertSketch(true);
+                    model.EditRebuild3();
+                }
+
+                // Select the sketch (required for revolve to find profile and centerline)
+                if (!string.IsNullOrEmpty(sketchName))
+                {
+                    model.ClearSelection2(true);
+                    model.Extension.SelectByID2(sketchName, "SKETCH", 0, 0, 0, false, 0, null, 0);
+                }
+
                 double angleRad = angle * Math.PI / 180.0;
                 bool bothDir = request.BothDirections;
 
@@ -237,7 +305,8 @@ namespace SolidWorksWrapper.Services
                     0, 0.0, 0.0, true, false, true
                 );
 
-                if (feature == null) return Fail("FeatureRevolve2 cut failed - ensure axis is selected with Mark=4");
+                if (feature == null)
+                    return Fail("FeatureRevolve2 cut failed - ensure sketch has closed profile AND centerline for axis");
 
                 string name = (feature as Feature)?.Name ?? "Cut-Revolve";
                 return Success($"Cut revolve created: angle={angle}°", name);
@@ -532,64 +601,48 @@ namespace SolidWorksWrapper.Services
                 var model = _swApp.ActiveDoc as ModelDoc2;
                 if (model == null) return Fail("No active document");
 
-                // Auto-select profile and path if provided
-                if (!string.IsNullOrEmpty(request.ProfileName) && !string.IsNullOrEmpty(request.PathName))
+                if (string.IsNullOrEmpty(request.ProfileName))
+                    return Fail("ProfileName is required");
+                if (string.IsNullOrEmpty(request.PathName))
+                    return Fail("PathName is required");
+
+                model.ClearSelection2(true);
+
+                // Select Profile with Mark 1, Path with Mark 4
+                bool profSel = model.Extension.SelectByID2(
+                    request.ProfileName, "SKETCH", 0, 0, 0, false, 1, null, 0);
+                if (!profSel)
+                    return Fail($"Profile sketch '{request.ProfileName}' not found");
+
+                bool pathSel = model.Extension.SelectByID2(
+                    request.PathName, "SKETCH", 0, 0, 0, true, 4, null, 0);
+                if (!pathSel)
+                    return Fail($"Path sketch '{request.PathName}' not found");
+
+                // InsertProtrusionSwept4 - from sweepexamples.cs
+                var feature = model.FeatureManager.InsertProtrusionSwept4(
+                    false, false, 0, false, false,
+                    0, 0, false,
+                    0.0, 0.0,
+                    0, 0,
+                    true,   // PathAlign
+                    true,   // Merge
+                    true,   // AutoSelect
+                    0.0,
+                    true,
+                    false,
+                    0.0, 0
+                );
+
+                if (feature != null)
                 {
-                    model.ClearSelection2(true);
-
-                    // VBA pattern: BOTH use Append=true, Profile (Mark 1) first, Path (Mark 4) second
-                    bool profileSelected = model.Extension.SelectByID2(
-                        request.ProfileName, "SKETCH", 0, 0, 0, true, 1, null, 0);
-
-                    if (!profileSelected)
-                        return Fail($"Failed to select profile sketch '{request.ProfileName}' - check name matches Feature Tree exactly");
-
-                    bool pathSelected = model.Extension.SelectByID2(
-                        request.PathName, "SKETCH", 0, 0, 0, true, 4, null, 0);
-
-                    if (!pathSelected)
-                        return Fail($"Failed to select path sketch '{request.PathName}' - check name matches Feature Tree exactly");
-
-                    // Verify selections
-                    var selMgr = model.SelectionManager as ISelectionMgr;
-                    int selCount = selMgr?.GetSelectedObjectCount2(-1) ?? 0;
-                    if (selCount < 2)
-                        return Fail($"Selection verification failed: only {selCount} items selected, need 2");
-                }
-                else
-                {
-                    var selMgr = model.SelectionManager as ISelectionMgr;
-                    if (selMgr == null || selMgr.GetSelectedObjectCount2(-1) < 2)
-                        return Fail("Need profile_name and path_name, OR pre-select profile (Mark 1) and path (Mark 4)");
-                }
-
-                // Try CreateDefinition approach first
-                const int swFmSweep = 22; // swFeatureNameID_e.swFmSweep
-                var sweepDef = model.FeatureManager.CreateDefinition(swFmSweep);
-
-                if (sweepDef != null)
-                {
-                    var sweepData = sweepDef as SweepFeatureData;
-                    if (sweepData != null)
-                    {
-                        sweepData.AdvancedSmoothing = false;
-                        sweepData.AlignWithEndFaces = false;
-                        sweepData.AutoSelect = true;
-                        sweepData.Merge = true;
-                        sweepData.TangentPropagation = false;
-                    }
-
-                    var feature = model.FeatureManager.CreateFeature(sweepDef);
-                    if (feature != null)
-                    {
-                        string name = (feature as Feature)?.Name ?? "Sweep";
-                        return Success("Sweep boss created", name);
-                    }
+                    string name = (feature as Feature)?.Name ?? "Sweep";
+                    return Success("Sweep boss created", name);
                 }
 
-                return Fail("CreateFeature failed - ensure: 1) Profile is CLOSED 2) Profile touches path START 3) Profile is PERPENDICULAR to path");
+                return Fail("Sweep failed - ensure: 1) Profile CLOSED 2) Profile at path START 3) Profile PERPENDICULAR to path");
             }
-            catch (Exception ex) { return Fail(ex.Message); }
+            catch (Exception ex) { return Fail($"Sweep boss error: {ex.Message}"); }
         }
 
         public Task<FeatureResult> CreateSweepCut(SweepCutRequest request)
@@ -599,134 +652,168 @@ namespace SolidWorksWrapper.Services
                 var model = _swApp.ActiveDoc as ModelDoc2;
                 if (model == null) return Fail("No active document");
 
-                // Auto-select profile and path if provided
-                if (!string.IsNullOrEmpty(request.ProfileName) && !string.IsNullOrEmpty(request.PathName))
+                if (string.IsNullOrEmpty(request.ProfileName))
+                    return Fail("ProfileName is required");
+                if (string.IsNullOrEmpty(request.PathName))
+                    return Fail("PathName is required");
+
+                model.ClearSelection2(true);
+
+                // Select Profile with Mark 1, Path with Mark 4
+                bool profSel = model.Extension.SelectByID2(
+                    request.ProfileName, "SKETCH", 0, 0, 0, false, 1, null, 0);
+                if (!profSel)
+                    return Fail($"Profile sketch '{request.ProfileName}' not found");
+
+                bool pathSel = model.Extension.SelectByID2(
+                    request.PathName, "SKETCH", 0, 0, 0, true, 4, null, 0);
+                if (!pathSel)
+                    return Fail($"Path sketch '{request.PathName}' not found");
+
+                // InsertCutSwept4 - 19 parameters (all bools at end)
+                var feature = model.FeatureManager.InsertCutSwept4(
+                    false, false, 0, false, false,
+                    0, 0, false,
+                    0.0, 0.0,
+                    0, 0,
+                    true,   // PathAlign
+                    true,   // AutoSelect
+                    0.0,
+                    true,
+                    false,
+                    false, false
+                );
+
+                if (feature != null)
                 {
-                    model.ClearSelection2(true);
-
-                    // VBA pattern: BOTH use Append=true, Profile (Mark 1) first, Path (Mark 4) second
-                    bool profileSelected = model.Extension.SelectByID2(
-                        request.ProfileName, "SKETCH", 0, 0, 0, true, 1, null, 0);
-
-                    if (!profileSelected)
-                        return Fail($"Failed to select profile sketch '{request.ProfileName}' - check name matches Feature Tree exactly");
-
-                    bool pathSelected = model.Extension.SelectByID2(
-                        request.PathName, "SKETCH", 0, 0, 0, true, 4, null, 0);
-
-                    if (!pathSelected)
-                        return Fail($"Failed to select path sketch '{request.PathName}' - check name matches Feature Tree exactly");
-
-                    // Verify selections
-                    var selMgr = model.SelectionManager as ISelectionMgr;
-                    int selCount = selMgr?.GetSelectedObjectCount2(-1) ?? 0;
-                    if (selCount < 2)
-                        return Fail($"Selection verification failed: only {selCount} items selected, need 2");
-                }
-                else
-                {
-                    var selMgr = model.SelectionManager as ISelectionMgr;
-                    if (selMgr == null || selMgr.GetSelectedObjectCount2(-1) < 2)
-                        return Fail("Need profile_name and path_name, OR pre-select profile (Mark 1) and path (Mark 4)");
-                }
-
-                // Try CreateDefinition approach first
-                const int swFmSweepCut = 23; // swFeatureNameID_e.swFmSweepCut
-                var sweepDef = model.FeatureManager.CreateDefinition(swFmSweepCut);
-
-                if (sweepDef != null)
-                {
-                    var sweepData = sweepDef as SweepFeatureData;
-                    if (sweepData != null)
-                    {
-                        sweepData.AdvancedSmoothing = false;
-                        sweepData.AlignWithEndFaces = false;
-                        sweepData.AutoSelect = true;
-                        sweepData.TangentPropagation = false;
-                    }
-
-                    var feature = model.FeatureManager.CreateFeature(sweepDef);
-                    if (feature != null)
-                    {
-                        string name = (feature as Feature)?.Name ?? "Cut-Sweep";
-                        return Success("Sweep cut created", name);
-                    }
+                    string name = (feature as Feature)?.Name ?? "Cut-Sweep";
+                    return Success("Sweep cut created", name);
                 }
 
-                return Fail("CreateFeature failed - ensure: 1) Profile is CLOSED 2) Profile touches path START 3) Profile is PERPENDICULAR to path 4) Existing body to cut from");
+                return Fail("Sweep cut failed - ensure: 1) Profile CLOSED 2) Profile at path START 3) Profile PERPENDICULAR 4) Body exists");
             }
-            catch (Exception ex) { return Fail(ex.Message); }
+            catch (Exception ex) { return Fail($"Sweep cut error: {ex.Message}"); }
         }
 
         // ========== Mirror Operations ==========
 
-        public Task<FeatureResult> CreateMirror(MirrorRequest request)
+      public Task<FeatureResult> CreateMirror(MirrorRequest request)
+{
+    try
+    {
+        var model = _swApp.ActiveDoc as ModelDoc2;
+        if (model == null)
+            return Fail("No active document");
+
+        model.ClearSelection2(true);
+
+        // Build list of features to mirror
+        var featureList = new System.Collections.Generic.List<string>();
+
+        // Add from feature_names (repeated field) if provided
+        if (request.FeatureNames != null && request.FeatureNames.Count > 0)
         {
-            try
-            {
-                var model = _swApp.ActiveDoc as ModelDoc2;
-                if (model == null) return Fail("No active document");
-
-                // Auto-select feature and mirror plane if provided
-                if (!string.IsNullOrEmpty(request.FeatureName) && !string.IsNullOrEmpty(request.MirrorPlane))
-                {
-                    model.ClearSelection2(true);
-
-                    // For Mirror: Features need Mark 4, Plane needs Mark 2
-                    // First select mirror plane with Mark 2
-                    string planeName = request.MirrorPlane;
-                    bool planeSelected = model.Extension.SelectByID2(
-                        planeName, "PLANE", 0, 0, 0, false, 2, null, 0);
-
-                    if (!planeSelected)
-                    {
-                        // Try with " Plane" suffix for standard planes
-                        planeSelected = model.Extension.SelectByID2(
-                            planeName + " Plane", "PLANE", 0, 0, 0, false, 2, null, 0);
-                    }
-
-                    if (!planeSelected)
-                        return Fail($"Failed to select mirror plane: {request.MirrorPlane}");
-
-                    // Then select feature(s) to mirror with Mark 4 (append)
-                    bool featureSelected = model.Extension.SelectByID2(
-                        request.FeatureName, "BODYFEATURE", 0, 0, 0, true, 4, null, 0);
-
-                    if (!featureSelected)
-                    {
-                        // Try as solid body for body mirror
-                        featureSelected = model.Extension.SelectByID2(
-                            request.FeatureName, "SOLIDBODY", 0, 0, 0, true, 4, null, 0);
-                    }
-
-                    if (!featureSelected)
-                        return Fail($"Failed to select feature: {request.FeatureName}");
-                }
-                else
-                {
-                    var selMgr = model.SelectionManager as ISelectionMgr;
-                    if (selMgr == null || selMgr.GetSelectedObjectCount2(-1) < 2)
-                        return Fail("Need feature_name and mirror_plane, OR pre-select feature (Mark 4) and plane (Mark 2)");
-                }
-
-                bool merge = request.Merge || !request.HasMerge();
-
-                var feature = model.FeatureManager.InsertMirrorFeature2(
-                    request.MirrorBodies,
-                    request.GeometryPattern,
-                    merge,
-                    request.Knit,
-                    1 // swFeatureScope_AllBodies
-                );
-
-                if (feature == null) return Fail("InsertMirrorFeature2 failed - check feature and plane selection");
-
-                string name = (feature as Feature)?.Name ?? "Mirror";
-                string type = request.MirrorBodies ? "bodies" : "features";
-                return Success($"Mirror created: {type}", name);
-            }
-            catch (Exception ex) { return Fail(ex.Message); }
+            featureList.AddRange(request.FeatureNames);
         }
+
+        // Add from feature_name (single field) if provided and not already in list
+        if (!string.IsNullOrEmpty(request.FeatureName) && !featureList.Contains(request.FeatureName))
+        {
+            featureList.Insert(0, request.FeatureName);
+        }
+
+        if (featureList.Count == 0)
+            return Fail("FeatureName or FeatureNames is required for mirror");
+
+        if (string.IsNullOrEmpty(request.MirrorPlane))
+            return Fail("MirrorPlane is required for mirror");
+
+        // Select FIRST feature (Mark=1, Append=false)
+        bool firstSelected = model.Extension.SelectByID2(
+            featureList[0],
+            "BODYFEATURE",
+            0, 0, 0,
+            false,      // Append = false (first selection)
+            1,          // Mark = 1 for features
+            null,
+            0
+        );
+
+        if (!firstSelected)
+            return Fail($"Failed to select feature: {featureList[0]}");
+
+        // Select REMAINING features (Mark=1, Append=true)
+        for (int i = 1; i < featureList.Count; i++)
+        {
+            bool selected = model.Extension.SelectByID2(
+                featureList[i],
+                "BODYFEATURE",
+                0, 0, 0,
+                true,       // Append = true
+                1,          // Mark = 1 for features
+                null,
+                0
+            );
+
+            if (!selected)
+                return Fail($"Failed to select feature: {featureList[i]}");
+        }
+
+        // Select MIRROR PLANE (Mark=2, Append=true)
+        bool planeSelected = model.Extension.SelectByID2(
+            request.MirrorPlane,
+            "PLANE",
+            0, 0, 0,
+            true,
+            2,
+            null,
+            0
+        );
+
+        // Fallback for standard plane naming
+        if (!planeSelected)
+        {
+            planeSelected = model.Extension.SelectByID2(
+                request.MirrorPlane + " Plane",
+                "PLANE",
+                0, 0, 0,
+                true,
+                2,
+                null,
+                0
+            );
+        }
+
+        if (!planeSelected)
+            return Fail($"Failed to select mirror plane: {request.MirrorPlane}");
+
+        // Create single mirror feature for all selected features
+        var feature = model.FeatureManager.InsertMirrorFeature2(
+            request.MirrorBodies,                           // BMirrorBody
+            false,                                          // BGeometryPattern
+            false,                                          // BMerge
+            false,                                          // BKnit
+            (int)swFeatureScope_e.swFeatureScope_AllBodies  // ScopeOptions
+        );
+
+        if (feature == null)
+            return Fail("InsertMirrorFeature2 failed. Check: features selected, plane selected, geometry can be mirrored.");
+
+        string name = (feature as Feature)?.Name ?? "Mirror";
+        string type = request.MirrorBodies ? "bodies" : "features";
+        string featInfo = featureList.Count > 1
+            ? $"{featureList.Count} features: [{string.Join(", ", featureList)}]"
+            : featureList[0];
+
+        model.ClearSelection2(true);
+
+        return Success($"Mirror created ({type}): {featInfo}", name);
+    }
+    catch (Exception ex)
+    {
+        return Fail($"Mirror failed: {ex.Message}");
+    }
+}
 
         // ========== Selection Helper ==========
 

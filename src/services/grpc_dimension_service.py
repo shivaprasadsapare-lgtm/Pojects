@@ -16,7 +16,7 @@ from agno.agent import Agent
 class GrpcDimensionService:
     """Service for dimension operations via gRPC"""
 
-    def __init__(self, grpc_channel: str = 'localhost:50052'):
+    def __init__(self, grpc_channel: str = 'localhost:50051'):
         self.channel = grpc.insecure_channel(grpc_channel)
         self.stub = solidworks_pb2_grpc.SolidWorksServiceStub(self.channel)
 

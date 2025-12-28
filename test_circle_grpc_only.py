@@ -16,13 +16,13 @@ print("=" * 70)
 print()
 print("Prerequisites:")
 print("  1. SolidWorks must be running (use start_solidworks_grpc.bat)")
-print("  2. gRPC server must be running on localhost:50052")
+print("  2. gRPC server must be running on localhost:50051")
 print()
 
 # Connect to gRPC server
-print("Connecting to gRPC server at localhost:50052...")
+print("Connecting to gRPC server at localhost:50051...")
 try:
-    channel = grpc.insecure_channel('localhost:50052')
+    channel = grpc.insecure_channel('localhost:50051')
     stub = solidworks_pb2_grpc.SolidWorksServiceStub(channel)
     print("[OK] Connected to gRPC server")
 except Exception as e:

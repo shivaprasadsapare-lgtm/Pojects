@@ -209,5 +209,3 @@ This is a **connection layer only** - perfect foundation for:
 ## Contributing
 
 [Your Contribution Guidelines]
-# Pojects
-# Pojects

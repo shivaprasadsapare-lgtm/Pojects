@@ -36,7 +36,7 @@ A robust, cross-platform AI agent system for creating and editing complex SolidW
                             ↓
 ┌─────────────────────────────────────────────────────────────┐
 │                  gRPC API LAYER (HTTP/2)                    │
-│                    localhost:50052                          │
+│                    localhost:50051                          │
 ├─────────────────────────────────────────────────────────────┤
 │ Protocol Buffers (language-agnostic)                        │
 │ • Sketch Operations                                         │
@@ -1034,7 +1034,7 @@ Tasks:
 ### API Layer
 - **Protocol:** gRPC / HTTP/2
 - **Definition:** Protocol Buffers 3
-- **Port:** localhost:50052
+- **Port:** localhost:50051
 
 ### Service Layer
 - **Language:** C# .NET 8.0
